@@ -8,6 +8,15 @@ Live release notes for the hosted scanner: [pullguard.dev](https://www.pullguard
 
 ## [Unreleased]
 
+### Server 0.5.1: security updates (Enterprise, released on its own) — 2026-12-01
+> A server-only release. The scanner and the Action are unchanged; `@v1` and the `:1` image stay on v1.5.22. Nothing about running the server changes.
+
+- **The web framework takes its November security release,** which fixes a denial of service a remote client could trigger.
+- **SAML sign-in uses the library's hardened release:** it checks the identity provider's issuer on the response and its assertion, refuses a message with more than one issuer, checks a logout response's status and issuer, and refuses a relay state that does not match the signed request.
+- **The minimal base image moves to its latest build,** which carries the operating system fix for a high-rated advisory in its compression library. Measured on both platforms: no critical; no open high.
+- **Two advisories in the base's system TLS library have no operating system fix yet.** The server never loads that library (Node.js carries its own TLS implementation), so an image scanner may list them; we record them as reviewed with that evidence and an expiry, and every image build checks that nothing in the image links the library. They are not covered if you set `OPENSSL_CONF` or `NODE_OPTIONS` yourself when starting the container.
+- **Upgrading:** back up the data directory and the audit anchor file, change the image tag to `0.5.1` (or stay on `0.5`, which now points here), restart. The image is signed; its digest is `sha256:2d2a9f31a4c6f7bd0ff5e5f23d52606444b4226b3d4356c80b8e86292ce41d0a`.
+
 ### Server image 0.5.0: a minimal base (Enterprise, released on its own) — 2026-11-17
 > A server-only release. The scanner and the Action are unchanged; `@v1` and the `:1` image stay on v1.5.22.
 
