@@ -83,6 +83,12 @@ inputs:
     description: 'Default false. When this step is a gate (fail-on-severity or gate is set) and a SECURITY analyzer did not complete (timed out, stopped on a file, or its vulnerability data was unreachable), the step FAILS: the findings are a lower bound, so the gate cannot honestly pass. Set true to accept the gap and let the gate judge only the findings that were produced. The incomplete-analysis warning is shown either way.'
     required: false
     default: 'false'
+  # WHY (RELOCATION-01, operator decision D4): the opt-in that counts set-aside findings in the gates now; never a
+  # .driftrc.yml key, so the change that sets a finding aside cannot also decide its gate.
+  gate-count-set-aside:
+    description: 'Default false. Findings in test fixtures and in vendored or generated code are reported (in the JSON and SARIF reports and a collapsed "Set aside" section of the PR comment) but, in this release, do not count toward the grade or fail a build, exactly as before. Set true to count them in the grade, fail-on-severity and every gate now. From the next release they are counted by default.'
+    required: false
+    default: 'false'
 
 outputs:
   score:
@@ -127,6 +133,12 @@ runs:
         PULLGUARD_BLAME: ${{ inputs.blame }}
         PULLGUARD_GATE: ${{ inputs.gate }}
         PULLGUARD_ALLOW_INCOMPLETE_SECURITY: ${{ inputs.allow-incomplete-security }}
+        PULLGUARD_GATE_COUNT_SET_ASIDE: ${{ inputs.gate-count-set-aside }}
+        PULLGUARD_REVIEW_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        PULLGUARD_REVIEW_BASE_REF: ${{ github.event.pull_request.base.ref }}
+        PULLGUARD_REVIEW_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        PULLGUARD_REVIEW_REF: ${{ github.ref }}
+        PULLGUARD_REVIEW_ACTION: ${{ github.event.action }}
       # WHY: Pull and run the Docker image directly. The entrypoint handles
       # everything: scan, step summary, PR comment, severity threshold, outputs.
       # Using docker run instead of container: directive gives us control over
@@ -200,6 +212,15 @@ runs:
         # behind an egress proxy sets them, and without them the scan's licence,
         # rules and advisory calls went direct. Pass-through form, because a proxy
         # URL can carry credentials; an unset variable is simply not passed.
+        # WHY PULLGUARD_TELEMETRY and DO_NOT_TRACK (USAGESEEN-01, ADR-0153): the privacy policy names them as
+        # opt-outs of the free-tier counter and of the per-licence usage record; without this line they never
+        # reached the container, so two of the three documented switches did nothing in the Action. By name,
+        # from the runner's step env; the entrypoint reduces them to a closed value before the scan sees them.
+        # WHY the PULLGUARD_REVIEW_* variables (VENDSECROW-01): GitHub's record of the pull request or merge group, so that the
+        # scan can compare third-party looking files with the right base. A branch name alone is looked up in the checkout,
+        # where in a fork's checkout it is the fork's own branch, and a merge queue names no branch at all. Pass-through form,
+        # because a branch name is text somebody else chose and must never be part of this script.
+        # GITHUB_BASE_REF is passed the same way for that reason (ACTIONBASEREF-01): the runner sets it for this step already.
         docker run --rm \
           -e HTTPS_PROXY -e https_proxy -e HTTP_PROXY -e http_proxy -e NO_PROXY -e no_proxy \
           -v "${{ github.workspace }}:/workspace" \
@@ -211,9 +232,11 @@ runs:
           -e GITHUB_STEP_SUMMARY="/workspace/.step-summary.md" \
           -e GITHUB_OUTPUT="/workspace/.github-output" \
           -e GITHUB_WORKSPACE="/workspace" \
-          -e GITHUB_BASE_REF="${{ github.base_ref }}" \
+          -e GITHUB_BASE_REF \
+          -e PULLGUARD_REVIEW_BASE_SHA -e PULLGUARD_REVIEW_BASE_REF -e PULLGUARD_REVIEW_HEAD_SHA -e PULLGUARD_REVIEW_REF -e PULLGUARD_REVIEW_ACTION \
           -e GITHUB_ACTIONS=true \
           -e PULLGUARD_OFFLINE -e PULLGUARD_ANALYZER_TIMEOUT_MS -e PULLGUARD_SCAN_TIMEOUT_MS \
+          -e PULLGUARD_TELEMETRY -e DO_NOT_TRACK \
           -e PULLGUARD_LICENSE_KEY \
           -e PULLGUARD_FAIL_SEVERITY="${PULLGUARD_FAIL_SEVERITY}" \
           -e PULLGUARD_HOURLY_RATE="${PULLGUARD_HOURLY_RATE}" \
@@ -229,6 +252,7 @@ runs:
           -e PULLGUARD_BLAME="${PULLGUARD_BLAME}" \
           -e PULLGUARD_GATE="${PULLGUARD_GATE}" \
           -e PULLGUARD_ALLOW_INCOMPLETE_SECURITY="${PULLGUARD_ALLOW_INCOMPLETE_SECURITY}" \
+          -e PULLGUARD_GATE_COUNT_SET_ASIDE="${PULLGUARD_GATE_COUNT_SET_ASIDE}" \
           "${IMAGE_REF}"
 
         # WHY: Copy outputs from container-written files to actual GitHub paths
